@@ -1,6 +1,6 @@
+import argparse
 import pygame
 import os
-import sys
 import time
 import random
 from moviepy.editor import VideoFileClip
@@ -17,20 +17,9 @@ def play_video(screen, clip, slide_duration, hold_duration=10):
     clock = pygame.time.Clock()
     start_time = time.time()
 
-    # Get original clip dimensions and screen dimensions
-    screen_w, screen_h = screen.get_size()
     clip_w, clip_h = clip.size
-    
-    # Calculate scaling to fit screen height while maintaining aspect ratio
-    scale = screen_h / clip_h
-    new_w = int(clip_w * scale)
-    new_h = screen_h
-
-    # If scaled video wider than screen, pan horizontally
-    pan_needed = new_w > screen_w
     pan_x = 0
     pan_speed = 25  # pixels per second
-    max_pan = max(0, new_w - screen_w)
     pan_finished = False
     pan_end_time = None
 
@@ -38,6 +27,17 @@ def play_video(screen, clip, slide_duration, hold_duration=10):
         for event in pygame.event.get():
             if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
                 return False
+
+        # Read the screen size every frame so the video follows window resizes.
+        # Scale to fit screen height while maintaining aspect ratio.
+        screen_w, screen_h = screen.get_size()
+        new_w = int(clip_w * screen_h / clip_h)
+        new_h = screen_h
+
+        # If scaled video wider than screen, pan horizontally
+        pan_needed = new_w > screen_w
+        max_pan = max(0, new_w - screen_w)
+        pan_x = min(pan_x, max_pan)
 
         # Convert frame (numpy array) to pygame surface
         frame_surface = pygame.surfarray.make_surface(np.flipud(np.rot90(frame)))
@@ -71,11 +71,27 @@ def play_video(screen, clip, slide_duration, hold_duration=10):
 
     return True
 
-def main(folder, slide_duration=5, hold_duration=10):
+WINDOWED_SIZE = (1280, 720)
+
+def main(folder, slide_duration=5, hold_duration=10, display=None, windowed=False):
     pygame.init()
-    info = pygame.display.Info()
-    screen_w, screen_h = info.current_w, info.current_h
-    screen = pygame.display.set_mode((screen_w, screen_h), pygame.FULLSCREEN)
+
+    for i, (w, h) in enumerate(pygame.display.get_desktop_sizes()):
+        print(f"Display {i}: {w}x{h}")
+
+    # Without `display`, pygame opens the window on the display under the mouse.
+    display_kwargs = {} if display is None else {"display": display}
+    if windowed:
+        # A normal window stays put when switching desktops (Spaces), whereas a
+        # fullscreen one gets minimized. The slideshow follows window resizes.
+        screen = pygame.display.set_mode(WINDOWED_SIZE, pygame.RESIZABLE, **display_kwargs)
+    else:
+        # Size (0, 0) makes pygame use the desktop resolution of the display the
+        # window actually opens on. pygame.display.Info() only reports display
+        # 0, which on a multi-monitor setup leaves black bars on any other display.
+        screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN, **display_kwargs)
+    screen_w, screen_h = screen.get_size()
+    print(f"Slideshow size: {screen_w}x{screen_h}")
     pygame.display.set_caption("Image/Video Slideshow")
 
     media_files = load_media(folder)
@@ -108,18 +124,13 @@ def main(folder, slide_duration=5, hold_duration=10):
             running = play_video(screen, clip, slide_duration, hold_duration)
             clip.close()
         else:
-            # Image handling (similar to before)
-            img = pygame.image.load(path).convert()
-            img_w, img_h = img.get_size()
-            scale = screen_h / img_h
-            new_w = int(img_w * scale)
-            new_h = screen_h
-            img = pygame.transform.smoothscale(img, (new_w, new_h))
+            original = pygame.image.load(path).convert()
+            img_w, img_h = original.get_size()
+            img = None
+            scaled_for = None  # screen size `img` was scaled for
 
-            pan_needed = new_w > screen_w
             pan_x = 0
             pan_speed = 25
-            max_pan = max(0, new_w - screen_w)
             pan_finished = False
             pan_end_time = None
             start_time = time.time()
@@ -131,6 +142,17 @@ def main(folder, slide_duration=5, hold_duration=10):
                         break
                 if not running:
                     break
+
+                # (Re)scale to fit screen height whenever the screen size
+                # changes, e.g. when the window is resized.
+                screen_w, screen_h = screen.get_size()
+                if scaled_for != (screen_w, screen_h):
+                    new_w = int(img_w * screen_h / img_h)
+                    img = pygame.transform.smoothscale(original, (new_w, screen_h))
+                    scaled_for = (screen_w, screen_h)
+                    pan_needed = new_w > screen_w
+                    max_pan = max(0, new_w - screen_w)
+                    pan_x = min(pan_x, max_pan)
 
                 if pan_needed and pan_x < max_pan:
                     pan_x += pan_speed * clock.get_time() / 1000.0
@@ -161,7 +183,11 @@ def main(folder, slide_duration=5, hold_duration=10):
     pygame.quit()
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python slideshow.py <media_folder>")
-    else:
-        main(sys.argv[1])
+    parser = argparse.ArgumentParser(description="Image/video slideshow")
+    parser.add_argument("folder", help="folder with images and videos")
+    parser.add_argument("display", nargs="?", type=int,
+                        help="display index to show on (default: the display under the mouse)")
+    parser.add_argument("-w", "--windowed", action="store_true",
+                        help="run in a resizable window instead of fullscreen")
+    args = parser.parse_args()
+    main(args.folder, display=args.display, windowed=args.windowed)

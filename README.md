@@ -35,6 +35,19 @@ The project uses a virtual environment to manage dependencies. The setup is auto
 ./run_slideshow.sh /path/to/your/media/folder
 ```
 
+The slideshow goes fullscreen on the display the mouse is on, at that display's native resolution. To pick a display explicitly, pass its index (the indexes are printed at startup):
+
+```bash
+./run_slideshow.sh /path/to/your/media/folder 1
+```
+
+To run in a normal, resizable window instead of fullscreen (it then stays put when you switch desktops instead of being minimized), add `--windowed` (or `-w`):
+
+```bash
+./run_slideshow.sh /path/to/your/media/folder --windowed
+./run_slideshow.sh /path/to/your/media/folder 1 --windowed
+```
+
 ### First Run
 
 On the first run, the script will automatically:
